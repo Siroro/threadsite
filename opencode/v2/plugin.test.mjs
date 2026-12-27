@@ -130,9 +130,6 @@ test("the native plugin hides unsafe builtins and browser access on each text-on
   }
   assert.equal(entries.get("playwright_browser_take_screenshot").options.permission, "threadsite_browser");
   for (const name of ["asset_download", "asset_import", "js_syntax_check", "project_notes", "todoread"]) assert.ok(entries.has(name));
-  const delegation = { tool: "subagent", input: { background: true } };
-  await hooks["execute.before"](delegation);
-  assert.equal(delegation.input.background, false, "publication must wait for delegated work");
   for (const [agent, model, expected] of [["sitebuilder", "vision", true], ["sitebuilder", "unknown", false], ["general", "vision", false], ["explore", "vision", false]]) {
     const event = { agent, model: { providerID: "test", id: model }, tools: { playwright_browser_take_screenshot: {}, read: {}, lsp: {}, "context7_query-docs": {} } };
     await hooks.context(event);
@@ -141,10 +138,9 @@ test("the native plugin hides unsafe builtins and browser access on each text-on
     assert.ok("lsp" in event.tools);
     assert.ok("context7_query-docs" in event.tools);
   }
-  const qa = { tool: "subagent", input: { agent: "browser-qa", model: "test/text", background: true } };
+  const qa = { tool: "subagent", input: { agent: "browser-qa", model: "test/text" } };
   await hooks["execute.before"](qa);
   assert.equal(qa.input.model, "test/vision", "a parent override cannot replace the configured QA model");
-  assert.equal(qa.input.background, true, "inspection-only QA can run while the builder continues");
   for (const model of ["vision", "text", "unknown"]) {
     const event = { agent: "browser-qa", model: { providerID: "test", id: model }, tools: {
       playwright_browser_take_screenshot: {}, "playwright.browser_navigate": {}, read: {}, write: {}, edit: {},
@@ -267,15 +263,26 @@ test("general and explore use the parent model unless an operator pins one", asy
   } finally { await cleanup(); }
 });
 
+test("implicit default variant keeps delegation on the parent vision model", async () => {
+  const { hooks, cleanup } = await assetDelegationFixture({ assetFallbacks: ["paid/surplus"] },
+    { providerID: "test", id: "vision", variant: "default" });
+  try {
+    for (const agent of ["general", "explore", "asset-forge"]) {
+      const input = { agent, model: "test/text" };
+      await hooks["execute.before"]({ tool: "subagent", sessionID: "ses_root", input });
+      assert.equal(input.model, "test/vision");
+    }
+  } finally { await cleanup(); }
+});
+
 test("asset-forge delegation defaults to the selected model, then falls back; the parent cannot choose", async () => {
   // Selected model is image-capable: it is pinned with its variant.
   {
     const { hooks, cleanup } = await assetDelegationFixture({}, { providerID: "test", id: "vision", variant: "high" });
     try {
-      const input = { agent: "asset-forge", model: "test/text", background: true };
+      const input = { agent: "asset-forge", model: "test/text" };
       await hooks["execute.before"]({ tool: "subagent", sessionID: "ses_root", input });
       assert.equal(input.model, "test/vision#high");
-      assert.equal(input.background, true, "asset creation may run while the builder continues");
     } finally { await cleanup(); }
   }
   // Text-only selection: the first healthy fallback takes over.

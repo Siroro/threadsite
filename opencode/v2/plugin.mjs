@@ -15,6 +15,10 @@ export default {
     const assetModel = ctx.options?.assetModel;
     const assetFallbacks = ctx.options?.assetFallbacks ?? [];
     const assetPermissions = ctx.options?.assetPermissions ?? [];
+    // OpenCode can expose the implicit choice as "default" even when the
+    // provider has no such selectable variant.
+    const parentModelRef = ({ providerID, id, variant }) =>
+      `${providerID}/${id}${variant && variant !== "default" ? `#${variant}` : ""}`;
     const resolveAssetModel = async (sessionID) => {
       if (assetModel === false) {
         throw new Error("asset-forge is disabled (OPENCODE_ASSET_MODEL=off). Create the assets yourself and note the limitation.");
@@ -33,7 +37,7 @@ export default {
       if (assetModel) candidates.push(assetModel);
       if (sessionID) {
         const session = await ctx.session.get({ sessionID }).catch(() => undefined);
-        if (session?.model) candidates.push(`${session.model.providerID}/${session.model.id}${session.model.variant ? `#${session.model.variant}` : ""}`);
+        if (session?.model) candidates.push(parentModelRef(session.model));
       }
       candidates.push(...assetFallbacks);
       const resolved = candidates.map(resolve).find(Boolean);
@@ -80,20 +84,15 @@ export default {
       });
     }));
     registrations.push(await ctx.tool.hook("execute.before", async (event) => {
-      // Background agents are those the bot's turn ownership waits for: the
-      // inspection-only QA agent and the asset creator, whose files must be
-      // delivered before the parent can publish. Everything else — builders
-      // and shell commands — finishes before the parent continues.
-      const backgroundAgents = new Set(["browser-qa", "asset-forge"]);
-      if (event.tool === "shell" || (event.tool === "subagent" && !backgroundAgents.has(event.input.agent))) event.input.background = false;
+      // Native subagents now always return a running session ID.
+      if (event.tool === "shell") event.input.background = false;
       if (event.tool === "subagent" && ["general", "explore"].includes(event.input.agent)) {
         const selected = ctx.options?.subagentModel;
         if (selected) event.input.model = selected;
         else {
           const session = await ctx.session.get({ sessionID: event.sessionID });
           if (!session?.model) throw new Error("Subagent unavailable: the parent session has no selected model.");
-          const model = session.model;
-          event.input.model = `${model.providerID}/${model.id}${model.variant ? `#${model.variant}` : ""}`;
+          event.input.model = parentModelRef(session.model);
         }
       }
       if (event.tool === "subagent" && event.input.agent === "browser-qa") {

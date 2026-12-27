@@ -1,0 +1,8 @@
+**
+!preview/*.mjs
+!preview/browser-config.json
+!preview/package*.json
+!preview/viewer/**
+!gameserver/package*.json
+!gameserver/tsconfig.json
+!gameserver/src/**

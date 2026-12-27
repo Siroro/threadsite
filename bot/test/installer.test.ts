@@ -101,24 +101,46 @@ test("missing, invalid and mismatched Discord inputs never write credentials or 
 });
 
 
-test("Forgejo bootstrap can refresh credentials without restarting the bot until the installer is ready", async (t) => {
+// The real bootstrap script against a Docker stub that already knows both
+// accounts and mints tokens, after the usual setup step.
+async function forgejoBootstrap(t: TestContext) {
   const f = await fixture(t);
   await fs.writeFile(path.join(f.root, "scripts/bootstrap-forgejo.sh"), (await fs.readFile(new URL("../../scripts/bootstrap-forgejo.sh", import.meta.url), "utf8")).replaceAll("\r\n", "\n"));
   await fs.rename(path.join(f.root, "bin/docker"), path.join(f.root, "bin/docker-original"));
   await fs.writeFile(path.join(f.root, "bin/docker"), `#!/usr/bin/env bash
 case "$*" in
-  *'admin user list') printf 'ID Username\n1 forgeadmin\n2 sitebot\n'; exit 0 ;;
+  *'admin user list') printf 'ID Username\\n1 forgeadmin\\n2 sitebot\\n'; exit 0 ;;
   *'generate-access-token'*) printf 'fixture-refreshed-token'; exit 0 ;;
 esac
 exec "$PWD/bin/docker-original" "$@"
 `, { mode: 0o755 });
   const run = (args: string[]) => exec(bash, ["-c", 'export PATH="$PWD/bin:$PATH"; bash scripts/setup.sh >/dev/null; bash scripts/bootstrap-forgejo.sh "$@"', "test", ...args], { cwd: f.root, env: f.baseEnv });
-  await run(["--no-restart-bot"]);
+  return { ...f, run };
+}
+
+test("Forgejo bootstrap can refresh credentials without restarting the bot until the installer is ready", async (t) => {
+  const f = await forgejoBootstrap(t);
+  await f.run(["--no-restart-bot"]);
   assert.equal(await f.read("secrets/forgejo-token"), "fixture-refreshed-token\n");
   assert.equal(await f.read("secrets/forgejo-admin-token"), "fixture-refreshed-token\n");
   assert.ok(!(await f.calls()).includes("compose restart bot"));
-  await run([]);
+  await f.run([]);
   assert.equal((await f.calls()).match(/compose restart bot/g)?.length, 1);
+});
+
+test("Forgejo bootstrap replaces the empty directories Compose creates for missing token files, but not a directory with content", async (t) => {
+  const f = await forgejoBootstrap(t);
+  // The bot was started before bootstrap, so both token mounts are directories.
+  await fs.mkdir(path.join(f.root, "secrets/forgejo-admin-token"), { recursive: true });
+  await fs.mkdir(path.join(f.root, "secrets/forgejo-token/unknown"), { recursive: true });
+  await assert.rejects(f.run(["--no-restart-bot"]));
+  assert.ok((await fs.stat(path.join(f.root, "secrets/forgejo-token/unknown"))).isDirectory(), "the unknown directory content is left alone");
+  assert.ok((await fs.stat(path.join(f.root, "secrets/forgejo-admin-token"))).isDirectory(), "a failed run writes nothing further");
+
+  await fs.rmdir(path.join(f.root, "secrets/forgejo-token/unknown"));
+  await f.run(["--no-restart-bot"]);
+  assert.equal(await f.read("secrets/forgejo-token"), "fixture-refreshed-token\n");
+  assert.equal(await f.read("secrets/forgejo-admin-token"), "fixture-refreshed-token\n");
 });
 
 async function runInteractive(t: TestContext, f: Awaited<ReturnType<typeof fixture>>, responses: [string, string][], command = 'export PATH="$PWD/bin:$PATH"; cat scripts/caddy-quickstart.sh | bash', env: NodeJS.ProcessEnv = {}) {

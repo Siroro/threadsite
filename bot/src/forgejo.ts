@@ -49,17 +49,28 @@ export class ForgejoClient {
       && user.email === `${user.login}@noreply.${domain}`).map((user) => user.login);
   }
 
-  private async token(): Promise<string> {
-    if (config.forgejoToken) return config.forgejoToken;
+  /**
+   * Compose creates a missing bind-mount source as an empty directory, so a
+   * token file that was never written can exist as a directory: that is still
+   * "not configured", not a read failure.
+   */
+  private async readTokenFile(file: string): Promise<string | undefined> {
     try {
-      const token = (await fs.readFile(config.forgejoTokenFile, "utf8")).trim();
-      if (token) return token;
+      return (await fs.readFile(file, "utf8")).trim() || undefined;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!["ENOENT", "EISDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      return undefined;
     }
-    throw new Error(
-      `Forgejo token is not configured. Set FORGEJO_TOKEN or run scripts/bootstrap-forgejo.sh to create ${config.forgejoTokenFile}.`,
-    );
+  }
+
+  private async token(): Promise<string> {
+    const token = config.forgejoToken || await this.readTokenFile(config.forgejoTokenFile);
+    if (!token) {
+      throw new Error(
+        `Forgejo token is not configured. Set FORGEJO_TOKEN or run scripts/bootstrap-forgejo.sh to create ${config.forgejoTokenFile}.`,
+      );
+    }
+    return token;
   }
 
   /**
@@ -68,13 +79,7 @@ export class ForgejoClient {
    * pushkey is simply unavailable instead of the whole client failing.
    */
   private async adminToken(): Promise<string | undefined> {
-    try {
-      const token = (await fs.readFile(config.forgejoAdminTokenFile, "utf8")).trim();
-      return token || undefined;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      return undefined;
-    }
+    return this.readTokenFile(config.forgejoAdminTokenFile);
   }
 
   private async api(pathname: string, init: RequestInit = {}, admin = false): Promise<Response> {

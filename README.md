@@ -46,6 +46,8 @@ Or a game:
 
 The bot opens a thread and shows its progress. When it's done, click **Open site** or **Play game**. Anyone with the link can open it in their browser.
 
+Open **Browser QA** on the project card for [performance, memory and gameplay checks](docs/architecture.md#profiling-gameplay-and-multiplayer). Multiplayer checks use two browser clients and a disposable relay, keeping test traffic out of live games.
+
 To make changes, just reply:
 
 > Add a night mode and make the text bigger.
@@ -89,6 +91,6 @@ Published projects appear in a shared gallery. Search, filter by game type, save
 - [Maintenance](docs/maintenance.md): updates, cleanup and tests
 - [Architecture](docs/architecture.md) and [OpenCode](docs/opencode-v2.md): how it works
 
-For local development, use Node 26 and run the [checks](docs/maintenance.md#local-regression-checks) in the component you're changing. GitHub Actions runs the main checks on pushes and pull requests.
+For local development, use Node 26 with npm 12 and run the [checks](docs/maintenance.md#local-regression-checks) in the component you're changing. GitHub Actions runs the main checks on pushes and pull requests.
 
 ThreadSite is [MIT licensed](LICENSE).

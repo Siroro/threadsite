@@ -17,7 +17,7 @@ export const BROWSER_QA_AGENT = "browser-qa";
 export const ASSET_FORGE_AGENT = "asset-forge";
 
 /** Subagents the bot keeps its turn open for until their report is handled. */
-export const BACKGROUND_AGENTS: ReadonlySet<string> = new Set([BROWSER_QA_AGENT, ASSET_FORGE_AGENT]);
+export const BACKGROUND_AGENTS: ReadonlySet<string> = new Set(["general", "explore", BROWSER_QA_AGENT, ASSET_FORGE_AGENT]);
 
 /** Permission action the plugin tags every browser (Playwright MCP) tool with. */
 export const BROWSER_PERMISSION_ACTION = "threadsite_browser";

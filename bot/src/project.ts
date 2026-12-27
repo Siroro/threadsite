@@ -902,7 +902,7 @@ export class ProjectService {
       const qa = await this.runBrowserQa(project, input.onProgress);
       qaScreenshot = qa?.screenshotPng;
       qaFindingsList = qa ? [...qa.findings] : [];
-      if (qa) qaFindings = { checkedAt: new Date().toISOString(), findings: qaFindingsList };
+      if (qa) qaFindings = { checkedAt: new Date().toISOString(), findings: qaFindingsList, profile: qa.profile };
       if (qaFindingsList.length) {
         log("warn", "browserqa.advisory_findings", { threadId, ...qaFindings });
         emit(input.onProgress, `⚠️ Browser QA: ${truncate(qaFindingsList[0], 240)}; continuing publication, details saved for the next update`);
@@ -1830,7 +1830,9 @@ export class ProjectService {
     if (!config.browserQaEnabled) return undefined;
     emit(onProgress, "📷 Browser QA");
     try {
-      return await driveBrowserQa(project.guildId, project.threadId);
+      const mode = !project.projectKind || project.projectKind === "site" ? "site"
+        : config.multiplayerEnabled ? project.multiplayerMode ?? "arena" : "singleplayer";
+      return await driveBrowserQa(project.guildId, project.threadId, mode);
     } catch (error) {
       log("warn", "browserqa.failed", { threadId: project.threadId, error: serializeError(error) });
       const reason = `Browser check unavailable: ${truncate(errorText(error), 350)}`;

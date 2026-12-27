@@ -33,6 +33,7 @@ import { spawnSync } from "node:child_process";
 import { cp, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const TARGET = path.join(process.cwd(), "bot", "assets", "skills");
 
@@ -136,11 +137,24 @@ function scrubMarkdown(text, skillName) {
   );
   text = text.replace(new RegExp(`\\\`${ENGINE_SKILL_NAME.source}\\\``, "g"), GENERIC_ENGINE_SKILL);
   text = text.replace(new RegExp(`(?<![\\\`\\w])${ENGINE_SKILL_NAME.source}`, "g"), GENERIC_ENGINE_SKILL);
-  text = text.replace(/ {2,}/g, " ");
+  text = collapseSpacing(text);
   // A parenthetical that ended up containing only a scrub phrase adds
   // nothing ("the engine animation skill (the engine's equivalent API)").
   text = text.replace(/\s*\(the engine's equivalent API\)(?=[\s.,;:)]|$)/g, "");
   return text;
+}
+
+/**
+ * Tidy space runs the rewrites above can leave between words. Leading
+ * indentation (nested lists, continuation lines) and fenced code blocks keep
+ * their spacing: a sample's indentation is part of its meaning.
+ */
+function collapseSpacing(text) {
+  let fenced = false;
+  return text.split("\n").map((line) => {
+    if (/^ {0,3}(`{3,}|~{3,})/.test(line)) fenced = !fenced;
+    return fenced ? line : line.replace(/(\S) {2,}(?=\S)/g, "$1 ");
+  }).join("\n");
 }
 
 /** Final gate: no pointer to an unshipped skill may survive vendoring. */
@@ -292,7 +306,12 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(`\nfetch-skills failed: ${error.message}`);
-  process.exit(1);
-});
+export { scrubMarkdown };
+
+// Imported by bot/test/fetch-skills.test.ts; only a direct run vendors.
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((error) => {
+    console.error(`\nfetch-skills failed: ${error.message}`);
+    process.exit(1);
+  });
+}

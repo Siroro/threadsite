@@ -104,10 +104,10 @@ Map<string, StepTiming> {
   return samples;
 }
 
-/** Subagents that may be delegated with background: true. The bot keeps the
+/** OpenCode 2.6 runs all subagents asynchronously. The bot keeps the
  * parent turn open (and billing/stop/recovery ownership) until each finishes
  * and the parent has handled its report. */
-const isBackgroundAgent = (agent: unknown): agent is string => typeof agent === "string" && BACKGROUND_AGENTS.has(agent);
+const isBackgroundAgent = (agent: unknown): agent is string => typeof agent === "string" && BACKGROUND_AGENTS.has(agent.toLowerCase());
 
 function pendingBackgroundAgents(history: SessionMessageInfo[], cancelled: unknown = []): Set<string> {
   const ignored = new Set(Array.isArray(cancelled) ? cancelled.filter((id): id is string => typeof id === "string") : []);
@@ -117,7 +117,7 @@ function pendingBackgroundAgents(history: SessionMessageInfo[], cancelled: unkno
       && typeof message.metadata.childID === "string" && message.metadata.state !== "running") pending.delete(message.metadata.childID);
     if (message.type === "assistant") for (const part of message.content) {
       if (part.type !== "tool" || part.name !== "subagent" || part.state.status !== "completed"
-        || !isBackgroundAgent(part.state.input.agent) || part.state.input.background !== true) continue;
+        || !isBackgroundAgent(part.state.input.agent)) continue;
       const id = part.state.metadata?.sessionID;
       if (typeof id === "string" && part.state.metadata?.status === "running" && !ignored.has(`${message.id}:${part.id}`)) pending.add(id);
     }
@@ -615,13 +615,15 @@ export class OpenCodeV2Harness {
 
   private async resumeBackgroundResult(sessionID: string, inbox: SessionInboxInfo[]): Promise<void> {
     // Native restart recovery can park a job's result without resuming its
-    // parent. Wake only an attached turn and reuse the persisted input ID:
-    // retries admit the same receipt, never duplicate the model's prompt.
+    // parent. OpenCode 2.6 deduplicates an existing receipt before waking
+    // the session. Leave the receipt in place and issue one idempotent wake.
     if (!this.watches.has(sessionID) || this.stopped.has(sessionID)) return;
     for (const item of inbox) if (item.type === "synthetic" && item.payload.metadata?.source === "subagent"
       && isBackgroundAgent(item.payload.metadata.agent)) {
       if (this.stopped.has(sessionID)) return;
-      await this.client.session.synthetic({ sessionID, id: item.id, ...item.payload, delivery: item.delivery, resume: true }, requestOptions());
+      await this.client.session.synthetic({ sessionID, id: `msg_threadsite_wake_${item.id}`,
+        text: "Process the pending background result and continue the current task.", delivery: "steer", resume: true }, requestOptions());
+      return;
     }
   }
 

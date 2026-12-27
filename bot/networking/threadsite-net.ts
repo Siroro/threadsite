@@ -504,7 +504,7 @@ export class ThreadSiteNet {
   }
 
   get status(): NetStatus { return this.currentStatus; }
-  /** Public leaderboard identity; separate from live peer IDs and never a credential. */
+  /** Public leaderboard identity; separate from live peer IDs and never a credential. Follows the relay when the project is renamed while connected. */
   get playerId(): string | null { return this.storagePlayerId; }
   /** @internal */ get persistentIdentity(): boolean { return this.playerIdentity.persistent; }
 
@@ -1086,6 +1086,8 @@ export class ThreadSiteNet {
         const request = this.storageRequests.get(frame.id);
         if (!request) return;
         clearTimeout(request.timer); this.storageRequests.delete(frame.id);
+        // A project renamed while connected re-keys the game-scoped identity: the relay's answer supersedes the welcomed one.
+        if (typeof frame.playerId === "string") this.storagePlayerId = frame.playerId;
         if (frame.ok === true) request.resolve(frame.result);
         else request.reject(new ThreadSiteNetError(String(frame.message ?? "Persistence request failed."), String(frame.code ?? "storage_unavailable")));
         return;

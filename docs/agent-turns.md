@@ -16,13 +16,13 @@ Text-only agents inspect source, run syntax/type checks and use browser diagnost
 
 `OPENCODE_BROWSER_QA_MODEL=provider/model-id` enables an inspection-only
 `browser-qa` subagent with its own vision model; blank disables it. Builders can
-delegate with `background: true` and continue independent edits. Only browser
+delegate and continue independent edits. Only browser
 tools reach this child, and model capability checks reject text-only/unknown
 choices. The parent reviews the automatically delivered report before finishing;
 the bot keeps the turn open through QA completion and includes child usage.
 Stopping drains the child notification before the final parent interrupt. QA
-remains advisory, including when unavailable. General/explore delegation stays
-in the foreground.
+remains advisory, including when unavailable. General and explore also run asynchronously. The bot tracks their
+reports, usage and cancellation through the same turn.
 
 The `asset-forge` subagent may also run in the background under the same
 turn-ownership, billing, recovery and stop-draining rules, but its results are

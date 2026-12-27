@@ -82,7 +82,8 @@ services:
   # No host port, credentials, published files, or access to the default network.
   preview:
     build:
-      context: ./preview
+      context: .
+      dockerfile: preview/Dockerfile
     restart: unless-stopped
     init: true
     read_only: true
@@ -95,7 +96,9 @@ services:
     shm_size: ${PREVIEW_SHM_SIZE:-512m}
     mem_limit: ${PREVIEW_MEMORY:-3g}
     cpus: ${PREVIEW_CPUS:-4}
-    pids_limit: 256
+    # Includes Chromium threads for the warm MCP browser and one isolated
+    # profiling browser with up to two simultaneous game clients.
+    pids_limit: 512
     security_opt:
       - no-new-privileges:true
     cap_drop:

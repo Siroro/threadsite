@@ -1,4 +1,4 @@
-// Build first: docker build -t threadsite-preview-test:local ./preview
+// Build first: docker build -t threadsite-preview-test:local -f preview/Dockerfile .
 // Then: npm --prefix preview run test:browser
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -210,6 +210,45 @@ try {
 
   const blocked = await call("browser_evaluate", { function: "async () => { try { await fetch('https://example.com'); return 'escaped'; } catch { return 'blocked'; } }" });
   assert.match(text(blocked), /blocked/);
+  const lab = async mode => {
+    await call("browser_navigate", { url: "http://127.0.0.1:8080/100/200/__qa/" + mode });
+    const result = text(await call("browser_evaluate", { function: "() => JSON.parse(document.body.innerText)" }));
+    const report = JSON.parse(result.split("### Result")[1].split("###")[0].trim());
+    assert.equal(report.mode, mode, JSON.stringify(report));
+    assert.ok(report.elapsedMs > 0 && report.heapKiB.every(n => n > 0));
+    return report;
+  };
+  await fs.writeFile(path.join(site, "src/main.ts"), 'document.title = "QA fixture";');
+  assert.equal((await lab("site")).changed, undefined);
+  await fs.mkdir(path.join(site, "net"), { recursive: true });
+  for (const file of ["threadsite-net.js", "threadsite-player.js"]) {
+    await fs.copyFile(path.resolve("../bot/assets", file), path.join(site, "net", file));
+  }
+  await fs.writeFile(path.join(site, "net/net-config.js"), 'export const NET_CONFIG = {\n  url: "wss://relay.invalid/ws",\n};');
+  await fs.writeFile(path.join(site, "index.html"), '<p data-qa-state>Ready</p><script type="module" src="js/main.js"></script>');
+  const offline = await lab("arena");
+  assert.equal(offline.network.joined, 0);
+  for (const mode of ["rooms", "arena"]) {
+    await fs.writeFile(path.join(site, "src/main.ts"), `
+      import { ThreadSiteNet } from "../net/threadsite-net.js";
+      import { NET_CONFIG } from "../net/net-config.js";
+      const room = ThreadSiteNet.roomFromUrl();
+      const net = await ThreadSiteNet.connect({ ...NET_CONFIG, game: "qa-fixture",
+        mode: "${mode === "rooms" ? "rooms" : "single"}", room, createRoom: !room });
+      let x = 0;
+      addEventListener("keydown", e => {
+        if (e.key !== "ArrowRight") return;
+        net.publishTransform({ x: ++x, y: 2 });
+        document.querySelector("p").textContent = String(x);
+        document.body.append(document.createElement("span"));
+      });
+    `);
+    const result = await lab(mode);
+    assert.ok(result.marked && result.changed && result.nodesDelta >= 2, JSON.stringify(result));
+    assert.ok(result.network.together && result.network.toHost > 0 && result.network.toGuest > 0, JSON.stringify(result));
+    assert.equal(result.network.errors, 0);
+  }
+  console.log("PASS: CPU and heap sampling, keyboard-driven game state, offline detection and two-way room and arena traffic");
   await assert.rejects(fs.stat(path.join(site, "js")), { code: "ENOENT" });
   await call("browser_close");
   await call("browser_close", {}, second);

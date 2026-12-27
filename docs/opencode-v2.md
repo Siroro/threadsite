@@ -1,6 +1,6 @@
 # OpenCode runtime
 
-ThreadSite runs OpenCode 2.3.2 with the pinned `@opencode/client` 2.3.2. The bot adapter is `bot/src/opencode-v2.ts`; the service policy is `opencode/opencode.json`.
+ThreadSite runs OpenCode 2.6.7 with the pinned `@opencode/client` 2.6.7. The bot adapter is `bot/src/opencode-v2.ts`; the service policy is `opencode/opencode.json`.
 
 The adapter implements session ownership, native inbox submission, persisted execution outcomes, live and saved usage, finish-up steering, provider failover, titles, compaction, conversation revert, stop/reset and project deletion. Persisted messages and live billing overlap and are reconciled rather than added.
 
@@ -12,11 +12,13 @@ Agent state is stored in `/opencode-data/v2`. Workspaces, repositories, static p
 
 ## V2 runtime and commands
 
-`opencode/v2/config.mjs` applies deployment settings to the native policy, including the independent general/explore models, step limit, project brief, MCP timeouts and compaction limits. `opencode/provider-config.mjs` loads host provider overrides and optional compatible catalogs. The Surplus public model fetcher remains enabled by `opencode/providers.json`; its credentials, endpoint, fallback models and context cap are configured through host JSON. See [host provider setup and pricing](deployment.md#opencode-providers-and-credentials). `snapshots` are disabled: the harness owns Git and rollback. The native plugin supplies the six guarded tools (`asset_download`, `asset_import`, `asset_save`, `asset_preview`, `js_syntax_check`, `project_notes`) and `todoread`; v2's experimental `todowrite` is explicitly enabled. Unknown built-in tools, including worktree and terminal management, are removed. Shell commands and general/explore subagents run in the foreground. The inspection-only `browser-qa` subagent and the asset-creating `asset-forge` subagent also support `background: true`.
+`opencode/v2/config.mjs` applies deployment settings to the native policy, including the independent general/explore models, step limit, project brief, MCP timeouts and compaction limits. `opencode/provider-config.mjs` loads host provider overrides and optional compatible catalogs. The Surplus public model fetcher remains enabled by `opencode/providers.json`; its credentials, endpoint, fallback models and context cap are configured through host JSON. See [host provider setup and pricing](deployment.md#opencode-providers-and-credentials). `snapshots` are disabled: the harness owns Git and rollback. The native plugin supplies the six guarded tools (`asset_download`, `asset_import`, `asset_save`, `asset_preview`, `js_syntax_check`, `project_notes`) and `todoread`; v2's experimental `todowrite` is explicitly enabled. Unknown built-in tools, including worktree and terminal management, are removed. Shell commands run in the foreground. OpenCode runs general, explore, `browser-qa` and `asset-forge` asynchronously. ThreadSite tracks each running child session until its report is handled.
 
 The shell policy permits `rg`, scoped `find` and `rm` for explicit editable paths inside `site/` or `scratch/`. The plugin rejects destructive find actions, traversal, rm shell operators/globs, symlinks, and removal of harness inputs such as `site/net/` or generated `site/js/`. The harness enforces dependency seeding, Git ownership, build validation, publication exclusions, symlink checks and static-site limits. These command permissions are application policy, not an operating-system sandbox.
 
 Browser tools are absent for text-only or unknown models, checked both through session permissions and at each native model request. General/explore agents always have browser access disabled. The `asset-forge` agent earns browser tools when its own model accepts images, so a vision fallback can inspect assets even under a text-only builder. Harness browser QA is independent and remains advisory.
+
+Unattended turns use Playwright MCP in the preview container. Chromium runs on the internal preview network with an isolated context per client and a local origin allowlist. The [OpenCode Desktop browser plugin](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/plugin-browser/README.md) depends on an attached desktop for tab control. Its network tunnel gives pages the OpenCode server's network reach. Keep Desktop profiling and Lighthouse experiments in a separate development environment with disposable projects.
 
 Set `OPENCODE_BROWSER_QA_MODEL=provider/model-id` to enable a dedicated `browser-qa`
 subagent. Blank disables it. The selected model must advertise image input and
@@ -27,14 +29,14 @@ bounded UI/gameplay inspections with the URL, viewports, controls and expected
 behavior, then review the findings. Unavailable models and QA failures remain
 advisory; static validation still applies.
 
-With `background: true`, the builder can continue independent work while QA
+The builder can continue independent work while QA
 inspects. Native results return automatically. The bot holds the original turn
 open until QA finishes and the parent handles its report, so publication and
-billing include the result. Recovery resumes a parked result using its original
-message ID. Stop interrupts the child and drains its notification before the final
+billing include the result. Recovery leaves a parked result in the inbox and sends a separate
+wake request keyed by its message ID. Stop interrupts the child and drains its notification before the final
 parent interrupt, preventing a late result from restarting the stopped turn.
-The same ownership, recovery and draining apply to background `asset-forge`
-children.
+The same ownership, recovery and draining apply to `general`, `explore`
+and `asset-forge` children.
 
 ## Asset creation (`asset-forge`)
 
@@ -188,7 +190,7 @@ npm run build
 The opt-in real-server check launches an isolated OpenCode executable, temporary workspaces/state and a local scripted model provider. It requires no paid provider or production credentials:
 
 ```bash
-# Install @opencode/cli@2.3.2 separately, then provide its executable path.
+# Install @opencode/cli@2.6.7 separately, then provide its executable path.
 OPENCODE_V2_BINARY=/absolute/path/to/opencode npm run test:opencode-v2
 ```
 

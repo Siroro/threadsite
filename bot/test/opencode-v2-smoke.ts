@@ -13,7 +13,7 @@ import { OpenCode } from "@opencode/client";
 process.env.DISCORD_BOT_TOKEN ||= "test";
 process.env.DISCORD_APPLICATION_ID ||= "test";
 const binary = process.env.OPENCODE_V2_BINARY;
-assert.ok(binary, "Set OPENCODE_V2_BINARY to the OpenCode 2.3.2 executable");
+assert.ok(binary, "Set OPENCODE_V2_BINARY to the OpenCode 2.6.7 executable");
 const { buildV2Config } = await import("../../opencode/v2/config.mjs");
 const { applyProviderConfig, readProviderConfig } = await import("../../opencode/provider-config.mjs");
 const { OpenCodeV2Harness } = await import("../src/opencode-v2.js");
@@ -105,14 +105,14 @@ const provider = http.createServer(async (request, response) => {
   ];
   if (text.includes("Delegate smoke") && last?.role !== "tool") calls = [{ id: "call_child", name: "subagent",
     arguments: JSON.stringify({ agent: text.includes("explore") ? "explore" : "general", description: "Inspect the fixture",
-      prompt: "Child inspection smoke: read site/src/lsp-smoke.ts and summarize.", background: false }) }];
+      prompt: "Child inspection smoke: read site/src/lsp-smoke.ts and summarize." }) }];
   if (text.includes("Child inspection smoke") && last?.role !== "tool") calls = [{ id: "call_child_read", name: "read",
     arguments: JSON.stringify({ path: "site/src/lsp-smoke.ts" }) }];
   if (text.includes("Browser QA smoke")) {
     // Let the event subscription attach before the scripted delegation starts.
     if (last?.role !== "tool") await new Promise((resolve) => setTimeout(resolve, 250));
     if (last?.role !== "tool") calls = [{ id: "call_browser_qa", name: "subagent",
-      arguments: JSON.stringify({ agent: "browser-qa", model: "threadsite-test/text", background: true,
+      arguments: JSON.stringify({ agent: "browser-qa", model: "threadsite-test/text",
         description: "Inspect the preview", prompt: "Inspect browser fixture at http://127.0.0.1:8080/100/200/. Navigate and take a screenshot, then report." }) }];
     else if (last.tool_call_id === "call_browser_qa") calls = [{ id: "call_independent_read", name: "read",
       arguments: JSON.stringify({ path: "site/src/lsp-smoke.ts" }) }];
@@ -175,9 +175,9 @@ base.providers = { "threadsite-test": { package: "@ai-sdk/openai-compatible", na
   settings: { baseURL: `http://127.0.0.1:${providerPort}/v1`, apiKey: "test-only" },
   models: {
     text: { name: "Test", cost: { input: 2, output: 6, cache: { read: 0.5 } },
-      limit: { context: 32000, output: 2048 }, capabilities: { tools: true, input: ["text"], output: ["text"] } },
-    child: { name: "Child test", limit: { context: 32000, output: 2048 }, capabilities: { tools: true, input: ["text"], output: ["text"] } },
-    vision: { name: "Vision QA test", limit: { context: 32000, output: 2048 }, capabilities: { tools: true, input: ["text", "image"], output: ["text"] } },
+      limit: { context: 64000, output: 2048 }, capabilities: { tools: true, input: ["text"], output: ["text"] } },
+    child: { name: "Child test", limit: { context: 64000, output: 2048 }, capabilities: { tools: true, input: ["text"], output: ["text"] } },
+    vision: { name: "Vision QA test", limit: { context: 64000, output: 2048 }, capabilities: { tools: true, input: ["text", "image"], output: ["text"] } },
   } } };
 // Production loads the same bundled defaults and discovers catalogs through the shared loader.
 const surplusDefaults = JSON.parse(await fs.readFile(new URL("../../opencode/providers.json", import.meta.url), "utf8"));
@@ -190,7 +190,7 @@ base.providers.surplus = surplus.providers.surplus;
 base.providers.openai = { models: { "host-context-alias": { modelID: "gpt-5.2" } } };
 const providerFile = path.join(root, "providers.json");
 await fs.writeFile(providerFile, JSON.stringify({ providers: base.providers, contextCaps: {
-  ...surplus.contextCaps, "threadsite-test": 30000, "threadsite-test/child": 28000, openai: 100000,
+  ...surplus.contextCaps, "threadsite-test": 60000, "threadsite-test/child": 58000, openai: 100000,
 } }));
 Object.assign(base, await applyProviderConfig({ ...base, providers: {} }, await readProviderConfig(providerFile)));
 base.mcp = { servers: { playwright: { type: "remote", url: `http://127.0.0.1:${docsPort}/browser`, disabled: false, oauth: false, codemode: false, timeout: { startup: 5000, catalog: 5000, execution: 5000 } } } };
@@ -198,8 +198,7 @@ base.lsp = lspCommand ? { typescript: { ...base.lsp.typescript, command: lspComm
 base.formatter = false;
 for (const agent of Object.values(base.agents) as any[]) agent.model = "threadsite-test/text";
 const runtime = buildV2Config(base, { pluginPath: pathToFileURL(path.resolve(import.meta.dirname, "../../opencode/v2")).href,
-  env: { OPENCODE_BROWSER_QA_MODEL: "threadsite-test/vision" } });
-for (const agent of ["general", "explore"]) runtime.agents[agent].model = "threadsite-test/child";
+  env: { OPENCODE_BROWSER_QA_MODEL: "threadsite-test/vision", OPENCODE_SUBAGENT_MODEL: "threadsite-test/child" } });
 runtime.mcp.servers.context7.url = `http://127.0.0.1:${docsPort}/mcp`;
 const configFile = path.join(root, "opencode.json");
 await fs.writeFile(configFile, JSON.stringify(runtime));
@@ -235,8 +234,8 @@ try {
   }
   assert.ok(plugins.data.some((plugin) => plugin.id === "threadsite.v2" && plugin.state.status === "active"), JSON.stringify(plugins));
   const cappedModels = (await client.model.list({ location: { directory: workspace } })).data;
-  assert.equal(cappedModels.find((model) => model.providerID === "threadsite-test" && model.id === "text")?.limit.context, 30000);
-  assert.equal(cappedModels.find((model) => model.providerID === "threadsite-test" && model.id === "child")?.limit.context, 28000);
+  assert.equal(cappedModels.find((model) => model.providerID === "threadsite-test" && model.id === "text")?.limit.context, 60000);
+  assert.equal(cappedModels.find((model) => model.providerID === "threadsite-test" && model.id === "child")?.limit.context, 58000);
   const effortSession = await harness.createSession(workspace, "Effort wire check");
   try {
     for (const [level, effective] of [["minimal", "low"], ["low", "low"], ["medium", "high"], ["high", "high"], ["xhigh", "max"], ["max", "max"], ["auto", undefined]]) {
@@ -258,7 +257,7 @@ try {
   assert.equal(answered, true);
   assert.ok(result.usage.steps >= 2);
   assert.ok(result.usage.inputTokens > 0);
-  assert.equal(result.usage.contextLimit, 30000, "bot usage must use the native capped context window");
+  assert.equal(result.usage.contextLimit, 60000, "bot usage must use the native capped context window");
   assert.ok(Math.abs(result.usage.cost - result.usage.steps * 0.00023) < 1e-10,
     "native model prices must bill 80 uncached + 20 cached input and 10 output tokens per step");
   const recoveredBilling = (await harness.usageMessages(workspace, sessionID)).filter((message) => message.info?.tokens);
@@ -326,7 +325,7 @@ try {
     "the original turn includes completed background QA usage");
   const qaHistory = await harness.listMessages(workspace, sessionID);
   assert.ok(qaHistory.some((message) => message.parts?.some((part) => part.type === "tool" && part.tool === "subagent"
-    && part.state?.input?.agent === "browser-qa" && part.state?.input?.background === true)), "QA stays in background mode");
+    && part.state?.input?.agent === "browser-qa" && part.state?.status === "completed")), "QA stays in background mode");
   const rawRoot = (await client.message.list({ sessionID })).data;
   const independent = rawRoot.find((message) => message.type === "assistant" && message.content.some((part) =>
     part.type === "tool" && part.id === "call_independent_read"));

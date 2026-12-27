@@ -139,7 +139,9 @@ docker compose up -d forgejo opencode gameserver
 The bootstrap script creates two accounts when needed:
 
 - a human Forgejo administrator from `FORGEJO_ADMIN_USER`; if `FORGEJO_ADMIN_PASSWORD` is blank, a generated password is written to `secrets/forgejo-admin-password`, and
-- a **non-admin** service user from `FORGEJO_OWNER`, with a fresh API token written mode `0600` to `secrets/forgejo-token`. Only that token file is mounted into the Discord bot.
+- a **non-admin** service user from `FORGEJO_OWNER`, with a fresh API token written mode `0600` to `secrets/forgejo-token`. The Discord bot mounts that file and the administrator's `secrets/forgejo-admin-token` (used only by `/site pushkey`) read-only; neither reaches the agent service.
+
+Start the bot after bootstrap: Compose creates a missing token file as an empty directory. Until it is replaced, `/site pushkey` reports the admin token as not configured; rerunning the bootstrap script replaces an empty one.
 
 Forgejo registration is disabled. The service account owns the generated public repositories but cannot administer the instance. The automatic bootstrap assumes `FORGEJO_OWNER_TYPE=user`; if you set it to `org`, create the organization yourself and give the service account permission to create repositories in it.
 

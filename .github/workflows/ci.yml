@@ -34,6 +34,7 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: ${{ matrix.component }}/package-lock.json
+      - run: npm install -g npm@12.2.3
       - run: npm ci
       - if: matrix.component == 'bot'
         name: Install shell test dependencies
@@ -74,6 +75,7 @@ jobs:
           cache-dependency-path: |
             bot/package-lock.json
             preview/package-lock.json
+      - run: npm install -g npm@12.2.3
       - run: npm ci
         working-directory: bot
       - run: npm ci

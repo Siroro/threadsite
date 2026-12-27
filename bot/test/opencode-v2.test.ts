@@ -189,7 +189,7 @@ test("stopping cancels queued inputs and questions before interrupting without r
 function backgroundChild(agent = "browser-qa", childID = "ses_qa"): SessionMessageInfo {
   return { ...assistant("msg_qa_start", 100, ""), content: [{ type: "tool", id: "call_qa", name: "subagent",
     time: { created: Date.now(), completed: Date.now() }, state: { status: "completed",
-      input: { agent, background: true }, output: "child running",
+      input: { agent }, output: "child running",
       metadata: { sessionID: childID, status: "running" } } }] } as SessionMessageInfo;
 }
 
@@ -197,6 +197,16 @@ function childReceipt(agent = "browser-qa", childID = "ses_qa", id = "msg_qa_res
   return { id, type: "synthetic", time: { created: Date.now() }, text: "child finished",
     metadata: { source: "subagent", childID, agent, state: "completed" } };
 }
+
+test("native research delegation holds the turn until a matching child reports", async () => {
+  for (const agent of ["general", "explore"]) {
+    const f = fixture();
+    f.history.push(backgroundChild(agent, "ses_research"), childReceipt(agent, "ses_other"));
+    assert.equal(await f.harness.isBusy("/w", "ses_root"), true);
+    f.history.push(childReceipt(agent, "ses_research", "msg_research"));
+    assert.equal(await f.harness.isBusy("/w", "ses_root"), false);
+  }
+});
 
 test("background QA keeps a finished parent turn open until its result is reviewed", async () => {
   const f = fixture();
@@ -338,8 +348,9 @@ test("restart recovery wakes the persisted QA receipt only for an attached, unst
   try {
     assert.equal(await f.harness.isBusy("/w", "ses_root"), true);
     const resumed = f.calls.find((call) => call.name === "steer")?.input;
-    assert.equal(resumed.id, receipt.id, "native admission deduplicates the saved message ID");
-    assert.equal(resumed.text, receipt.text);
+    assert.notEqual(resumed.id, receipt.id);
+    await f.harness.isBusy("/w", "ses_root");
+    assert.equal(f.calls.filter((call) => call.name === "steer").at(-1)?.input.id, resumed.id);
     assert.equal(resumed.resume, true);
     assert.equal(resumed.model, undefined);
     await f.harness.abortTurn("/w", "ses_root");

@@ -87,6 +87,8 @@ interface Peer {
   limiter: RateLimiter;
   storageLimiter: RateLimiter;
   playerId: string | null;
+  /** Kept only so a rename can re-derive playerId under the new game id; never sent or logged. */
+  playerToken: string | null;
 }
 
 class RateLimiter {
@@ -396,8 +398,8 @@ function handleJoin(peer: Peer, msg: Frame): void {
   peer.cid = cleanCid(msg.cid) ?? `cid-${crypto.randomUUID()}`;
   // Public cid/peer IDs are never credentials. The secret is game-scoped and
   // stays on this connection; only its one-way identifier may enter a board.
-  peer.playerId = typeof msg.playerToken === "string" && /^[a-f0-9]{64}$/.test(msg.playerToken)
-    ? publicPlayerId(gameId, msg.playerToken) : null;
+  peer.playerToken = typeof msg.playerToken === "string" && /^[a-f0-9]{64}$/.test(msg.playerToken) ? msg.playerToken : null;
+  peer.playerId = peer.playerToken ? publicPlayerId(gameId, peer.playerToken) : null;
   room.peers.set(peer.id, peer);
   room.touch();
   if (room.hostId === null) setAuthority(room, peer.id);
@@ -439,7 +441,9 @@ function handleFrame(peer: Peer, msg: Frame): void {
       if (!peer.storageLimiter.allow()) { fail("storage_rate_limited", "Persistence allows 5 requests/s with a burst of 10; save at checkpoints."); return; }
       try {
         const result = playerStore.execute(game, peer.playerId, peer.name, msg);
-        send(peer, { t: "storage-result", id, ok: true, result });
+        // playerId is repeated so a client whose game was renamed while connected
+        // can adopt its re-keyed identity.
+        send(peer, { t: "storage-result", id, ok: true, playerId: peer.playerId, result });
       } catch (error) {
         if (error instanceof StorageError) fail(error.code, error.message);
         else {
@@ -613,7 +617,13 @@ function moveLiveRooms(from: string, to: string): void {
       target.set(key, keep);
     } else target.set(key, room);
   }
-  for (const room of target.values()) for (const peer of room.peers.values()) peer.game = to;
+  for (const room of target.values()) for (const peer of room.peers.values()) {
+    peer.game = to;
+    // The public id is game-scoped: a peer that joined under the old name gets the
+    // identity a fresh join with the same credential now derives, so what it saves
+    // from here on stays reachable instead of landing under an id nothing reuses.
+    if (peer.playerToken) peer.playerId = publicPlayerId(to, peer.playerToken);
+  }
   games.set(to, target);
   games.delete(from);
 }
@@ -752,7 +762,7 @@ wss.on("connection", (socket: LiveSocket) => {
   const peer: Peer = {
     id: `p-${++nextPeerSeq}`, cid: null, ws: socket, name: "player", game: null, room: null,
     limiter: new RateLimiter(RATE_PER_SECOND, RATE_BURST),
-    storageLimiter: new RateLimiter(STORAGE_RATE_PER_SECOND, STORAGE_RATE_BURST), playerId: null,
+    storageLimiter: new RateLimiter(STORAGE_RATE_PER_SECOND, STORAGE_RATE_BURST), playerId: null, playerToken: null,
   };
   const joinTimer = setTimeout(() => { if (!peer.room) socket.close(4000, "join timeout"); }, JOIN_TIMEOUT_MS);
   socket.on("pong", () => { socket.isAlive = true; });

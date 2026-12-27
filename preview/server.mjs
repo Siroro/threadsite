@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 import { SHARED_BUNDLE_FLAGS } from "./esbuild-options.mjs";
+import { runLab } from "./qa-lab.mjs";
 
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const MAX_MANIFEST_FILES = 1000;
@@ -237,6 +238,35 @@ export function createPreviewServer({ workspaceRoot, viewerDist } = {}) {
         throw error;
       }
       const parts = segments.slice(2);
+      if (parts[0] === "__qa") {
+        const mode = parts[1];
+        // Only a direct browser navigation can start work. Block embedded
+        // content, fetches, links and redirects from generated pages.
+        if (req.method !== "GET" || req.headers["sec-fetch-site"] !== "none" ||
+            req.headers["sec-fetch-dest"] !== "document" || parts.length !== 2 ||
+            !["site", "singleplayer", "arena", "rooms"].includes(mode)) {
+          res.writeHead(403); res.end(); return;
+        }
+        const controller = new AbortController();
+        res.once("close", () => controller.abort());
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        try {
+          let relayUrl;
+          if (mode === "arena" || mode === "rooms") {
+            const file = await checkedPath(root, [...project.split("/"), "site", "net", "net-config.js"]);
+            const stat = await fs.stat(file);
+            if (!stat.isFile() || stat.size > 4096) throw new Error("Invalid relay config");
+            const value = /^\s*url:\s*("[^"\n]+")/m.exec(await fs.readFile(file, "utf8"));
+            const url = new URL(JSON.parse(value?.[1] ?? "null"));
+            if (!["ws:", "wss:"].includes(url.protocol)) throw new Error("Invalid relay URL");
+            relayUrl = url.href;
+          }
+          res.end(JSON.stringify(await runLab(project, mode, relayUrl, controller.signal)));
+        } catch {
+          res.end(JSON.stringify({ unavailable: true }));
+        }
+        return;
+      }
       // Harness asset viewer: one page per project showing every site/assets
       // file. The HTML and JS come from the shared bundle; the manifest and
       // the assets themselves come from this project.

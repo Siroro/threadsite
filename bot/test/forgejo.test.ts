@@ -1,15 +1,63 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
 
 process.env.DISCORD_BOT_TOKEN = "test";
 process.env.DISCORD_APPLICATION_ID = "test";
 const { ForgejoClient } = await import("../src/forgejo.js");
+const { config } = await import("../src/config.js");
+
+// Points both token files at a fresh directory; a path that exists as a
+// directory stands for the empty placeholder Compose creates for a missing
+// bind-mount source.
+async function tokenFiles(t: TestContext) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "threadsite-forgejo-tokens-"));
+  const previous = { token: config.forgejoTokenFile, admin: config.forgejoAdminTokenFile };
+  t.after(async () => {
+    Object.assign(config, { forgejoTokenFile: previous.token, forgejoAdminTokenFile: previous.admin });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  config.forgejoToken = "";
+  config.forgejoTokenFile = path.join(root, "service");
+  config.forgejoAdminTokenFile = path.join(root, "admin");
+  const directory = async (file: string) => { await fs.mkdir(file, { recursive: true }); };
+  return { directory };
+}
 
 function client(api: (url: string, init?: RequestInit) => Promise<Response>) {
   const forgejo = new ForgejoClient();
   (forgejo as unknown as { api: typeof api }).api = api;
   return forgejo;
 }
+
+test("token files Compose created as directories count as not configured, not as read failures", async (t) => {
+  const { directory } = await tokenFiles(t);
+  await directory(config.forgejoAdminTokenFile);
+  await directory(config.forgejoTokenFile);
+  const forgejo = new ForgejoClient();
+  await assert.rejects(forgejo.listManagedPushAccounts(), /Forgejo admin token is not configured\. Run scripts\/bootstrap-forgejo\.sh/);
+  await assert.rejects(forgejo.ensureRepository("site-project", "d"), /Forgejo token is not configured\. Set FORGEJO_TOKEN or run scripts\/bootstrap-forgejo\.sh/);
+  // Once bootstrap has written the files over the placeholders, the same calls read them.
+  await fs.rmdir(config.forgejoAdminTokenFile);
+  await fs.rmdir(config.forgejoTokenFile);
+  await fs.writeFile(config.forgejoAdminTokenFile, "admin-token\n");
+  await fs.writeFile(config.forgejoTokenFile, "service-token\n");
+  const auth: string[] = [];
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  globalThis.fetch = async (url, init) => {
+    auth.push(`${url} ${new Headers(init?.headers).get("Authorization")}`);
+    return Response.json([]);
+  };
+  await forgejo.listManagedPushAccounts();
+  await forgejo.repositoryInfo("site-project");
+  assert.deepEqual(auth, [
+    "http://forgejo:3000/api/v1/admin/users?limit=50&page=1 token admin-token",
+    "http://forgejo:3000/api/v1/repos/sitebot/site-project token service-token",
+  ]);
+});
 
 test("webhook setup resolves renamed repositories before creating hooks", async () => {
   const calls: string[] = [];

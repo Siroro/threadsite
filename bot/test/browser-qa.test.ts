@@ -223,3 +223,36 @@ test("a page that stays blank is reported as a confirmed defect", async (t) => {
   assert.match(result.findings.join("\n"), /blank page/);
   assert.match(result.findings.join("\n"), /player is not defined/);
 });
+
+test("a profile stays separate from confirmed defects and reaches the next turn without arbitrary page data", async t => {
+  let navigation = 0;
+  await browserService(t, name => {
+    if (name === "browser_navigate") navigation++;
+    if (name === "browser_take_screenshot") return { content: [{ type: "image", data: "YWJj" }] };
+    if (name !== "browser_evaluate") return { content: [] };
+    const data = navigation === 1 ? { textLength: 0, canvases: 1, visibleElements: 2 } : {
+      mode: "arena", elapsedMs: 2150, scriptMs: 382, layoutMs: 20, heapKiB: [1250, 1340, 1251],
+      nodesDelta: 2, listenersDelta: -1, requests: 6, failed: 0, exceptions: 0,
+      marked: true, changed: true, network: { joined: 2, together: true, toGuest: 45, toHost: 29, errors: 0 },
+      raw: "untrusted socket payload",
+    };
+    return { content: [{ type: "text", text: "### Result\n" + JSON.stringify(data) + "\n### Ran Playwright code" }] };
+  });
+  const qa = await runBrowserQa("100", "200", "arena");
+  assert.deepEqual(qa.findings, []);
+  assert.equal(qa.screenshotPng?.toString(), "abc");
+  const feedback = browserQaFeedback({ ...qa, checkedAt: "today" });
+  for (const measurement of [2150, 382, 1251, 45, 29]) assert.ok(feedback.includes(String(measurement)));
+  assert.ok(!feedback.includes("untrusted socket payload"));
+});
+
+test("partial and malformed measurements never enter the public profile", async () => {
+  const { profileSummary } = await import("../src/browser-qa.js");
+  const result = { mode: "rooms", elapsedMs: 1000, scriptMs: 120, layoutMs: 5, heapKiB: [100, 120, 98],
+    requests: 2, failed: 0, exceptions: 0, nodesDelta: 0, listenersDelta: 0, changed: false, marked: false };
+  assert.equal(profileSummary(JSON.stringify(result), "rooms"), undefined);
+  const network = { joined: 2, together: true, toGuest: 4, toHost: "secret", errors: 0 };
+  assert.equal(profileSummary(JSON.stringify({ ...result, network }), "rooms"), undefined);
+  assert.equal(profileSummary(JSON.stringify({ ...result, network: { ...network, toHost: 7 } }), "arena"), undefined);
+  assert.equal(profileSummary('{"unavailable":true}', "site"), undefined);
+});

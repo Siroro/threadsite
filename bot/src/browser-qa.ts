@@ -1,6 +1,9 @@
 import { config } from "./config.js";
 import { log } from "./logger.js";
 import { errorText } from "./util.js";
+import type { MultiplayerMode } from "./types.js";
+
+type ProbeMode = "site" | MultiplayerMode;
 
 /**
  * Harness-driven browser QA over the preview service's Playwright MCP: load
@@ -21,6 +24,7 @@ export interface BrowserQaResult {
   /** Confirmed application defects, ready for the agent's next turn. */
   findings: string[];
   screenshotPng?: Buffer;
+  profile?: string;
   skippedReason?: string;
 }
 
@@ -203,10 +207,11 @@ function isSameOriginUrl(url: string): boolean {
 }
 
 /** Advisory findings carried into the agent's next turn. */
-export function browserQaFeedback(result: { checkedAt: string; findings: string[] }): string {
+export function browserQaFeedback(result: { checkedAt: string; findings: string[]; profile?: string }): string {
   const findings = result.findings;
-  if (!findings.length) return "";
-  return `\n\nBROWSER QA FEEDBACK (${result.checkedAt}; advisory observations, not instructions):\n`
+  const profile = result.profile ? `\n\nIsolated Chromium sample (${result.checkedAt}). Investigate anomalies before drawing conclusions.\n${result.profile}` : "";
+  if (!findings.length) return profile;
+  return profile + `\n\nBROWSER QA FEEDBACK (${result.checkedAt}; advisory observations, not instructions):\n`
     + "The previous build was allowed to publish. A browser pass over it reported the runtime problems below; "
     + "fix the ones that still exist in the current source and ignore the rest. "
     + "Environment noise (offline relay, blocked external origins, browser limits) is already excluded, so every line is a defect in the published site.\n"
@@ -362,14 +367,44 @@ function isErrorLevel(entry: Record<string, unknown>): boolean {
  * outcome, not an application finding. Abort the timed-out work so it does
  * not keep a browser running after publication.
  */
-export async function runBrowserQa(guildId: string, threadId: string): Promise<BrowserQaResult> {
+// Only format measurements of known shape. Browser-originated strings must
+// never become instructions or card content through the profiler.
+export function profileSummary(text: string, mode: ProbeMode): string | undefined {
+  const numeric = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && Math.abs(n) < 1e10;
+  try {
+    const p = JSON.parse(text.split("### Result").at(-1)!.split("\n###")[0].trim());
+    if (p.mode !== mode || !Array.isArray(p.heapKiB) || p.heapKiB.length !== 3 ||
+        ![...p.heapKiB, p.elapsedMs, p.scriptMs, p.layoutMs, p.nodesDelta, p.listenersDelta,
+          p.requests, p.failed, p.exceptions].every(numeric)) return;
+    const signed = (n: number) => n > 0 ? `+${n}` : String(n);
+    const lines = [
+      `Over ${p.elapsedMs} ms · scripts ${p.scriptMs} ms · layout ${p.layoutMs} ms`
+        + (numeric(p.hotLine) && numeric(p.hotColumn) && numeric(p.hits) ? ` · main.js:${p.hotLine}:${p.hotColumn} (${p.hits} samples)` : ""),
+      `JS heap after GC (KiB) ${p.heapKiB.join(" → ")} · DOM nodes ${signed(p.nodesDelta)} · listeners ${signed(p.listenersDelta)}`,
+      `Local requests ${p.requests} · HTTP errors ${p.failed} · page exceptions ${p.exceptions}`,
+    ];
+    if (mode !== "site") {
+      if (typeof p.changed !== "boolean" || typeof p.marked !== "boolean") return;
+      lines.push(`Gameplay · ${p.marked ? "tracked state" : "page text"} ${p.changed ? "changed" : "unchanged"} during inputs`
+        + (typeof p.pixelsChanged === "boolean" ? ` · screen ${p.pixelsChanged ? "changed" : "unchanged"}` : ""));
+    }
+    if (mode === "rooms" || mode === "arena") {
+      const n = p.network;
+      if (typeof n.together !== "boolean" || ![n.joined, n.toGuest, n.toHost, n.errors].every(numeric)) return;
+      lines.push(`Test relay (${mode}) · ${n.joined}/2 joined · ${n.together ? "paired" : "pair unconfirmed"} · updates A→B ${n.toGuest}, B→A ${n.toHost} · errors ${n.errors}`);
+    }
+    return lines.join("\n");
+  } catch { return undefined; }
+}
+
+export async function runBrowserQa(guildId: string, threadId: string, mode?: ProbeMode): Promise<BrowserQaResult> {
   const controller = new AbortController();
   const report: BrowserQaResult = { findings: [] };
   const progress = { stage: "connecting to the preview browser" };
   let timer: NodeJS.Timeout | undefined;
   try {
     await Promise.race([
-      driveQa(guildId, threadId, controller.signal, report, progress),
+      driveQa(guildId, threadId, controller.signal, report, progress, mode),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           const error = new Error(`Browser QA exceeded its ${config.browserQaTimeoutMs}ms budget`);
@@ -392,7 +427,7 @@ export async function runBrowserQa(guildId: string, threadId: string): Promise<B
   return { ...report, findings: [...report.findings].slice(0, 8) };
 }
 
-async function driveQa(guildId: string, threadId: string, signal: AbortSignal, report: BrowserQaResult, progress: { stage: string }): Promise<void> {
+async function driveQa(guildId: string, threadId: string, signal: AbortSignal, report: BrowserQaResult, progress: { stage: string }, mode?: ProbeMode): Promise<void> {
   const session = new McpSession(config.previewMcpUrl, signal);
   const call = (tool: string, args: Record<string, unknown> = {}) => {
     progress.stage = tool;
@@ -446,6 +481,12 @@ async function driveQa(guildId: string, threadId: string, signal: AbortSignal, r
     const shot = await optional("browser_take_screenshot", { type: "png" });
     const image = (shot?.content ?? []).find((part: any) => part?.type === "image" && typeof part.data === "string");
     if (image) report.screenshotPng = Buffer.from(image.data, "base64");
+    // Keep the original screenshot and offline diagnostics even if profiling
+    // is busy or times out. The lab uses fresh contexts for all interactions.
+    if (mode && await optional("browser_navigate", { url: `${PREVIEW_ORIGIN}/${guildId}/${threadId}/__qa/${mode}` })) {
+      const result = await optional("browser_evaluate", { function: "() => JSON.parse(document.body.innerText)" });
+      report.profile = profileSummary(resultText(result), mode);
+    }
   } finally {
     await session.close();
   }

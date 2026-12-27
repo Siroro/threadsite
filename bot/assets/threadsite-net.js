@@ -351,7 +351,7 @@ export class ThreadSiteNet {
         this.connectSocket();
     }
     get status() { return this.currentStatus; }
-    /** Public leaderboard identity; separate from live peer IDs and never a credential. */
+    /** Public leaderboard identity; separate from live peer IDs and never a credential. Follows the relay when the project is renamed while connected. */
     get playerId() { return this.storagePlayerId; }
     /** @internal */ get persistentIdentity() { return this.playerIdentity.persistent; }
     /** @internal Online RPC only. Writes are never queued or replayed after an ambiguous failure. */
@@ -1089,6 +1089,9 @@ export class ThreadSiteNet {
                     return;
                 clearTimeout(request.timer);
                 this.storageRequests.delete(frame.id);
+                // A project renamed while connected re-keys the game-scoped identity: the relay's answer supersedes the welcomed one.
+                if (typeof frame.playerId === "string")
+                    this.storagePlayerId = frame.playerId;
                 if (frame.ok === true)
                     request.resolve(frame.result);
                 else

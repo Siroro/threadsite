@@ -46,10 +46,10 @@ interface EnginePackage {
 
 const THREE_PACKAGE: EnginePackage = {
   name: "three",
-  version: "0.187.0",
+  version: "0.188.0",
   manifest: JSON.stringify({
     name: "three",
-    version: "0.187.0",
+    version: "0.188.0",
     description: "three.js browser ESM build (harness-seeded, curated manifest)",
     type: "module",
     license: "MIT",
@@ -151,10 +151,10 @@ const RAPIER_PACKAGE: EnginePackage = {
  */
 const THREE_MESH_BVH_PACKAGE: EnginePackage = {
   name: "three-mesh-bvh",
-  version: "0.9.18",
+  version: "0.10.1",
   manifest: JSON.stringify({
     name: "three-mesh-bvh",
-    version: "0.9.18",
+    version: "0.10.1",
     description: "three-mesh-bvh BVH acceleration for three.js raycasts and spatial queries (harness-seeded, curated manifest)",
     type: "module",
     license: "MIT",

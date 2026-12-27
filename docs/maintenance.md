@@ -95,7 +95,7 @@ From `bot/`:
 
 From `preview/`: `npm test` for preview regression checks.
 
-From `gameserver/`: `npm run build`, then the applicable `test:relay`, `test:client`, `test:restart`, `test:durable`, `test:stall`, `test:storage`, `test:persistence`, `test:delete`, `test:rename`, `test:reset`, or `test:leaderboards` scripts. `test:relay` and `test:client` need a local test relay listening on port 8090 (or set `GAMESERVER_TEST_PORT` for an isolated relay); restart, durability, stall, persistence, deletion, rename, reset and leaderboard tests launch their own relay processes. Give restart/stall checks an isolated `GAMESERVER_STATE_DIR`; storage, durability, rename, reset and persistence checks create temporary state themselves. Player persistence checks cover save conflicts, quotas, leaderboard ordering, crash recovery and project deletion; rename checks cover redirecting old names, dropped old-name stats, conflicts, restart durability and tombstone takeover.
+From `gameserver/`: `npm run build`, then the applicable `test:relay`, `test:client`, `test:hidden`, `test:restart`, `test:durable`, `test:stall`, `test:storage`, `test:persistence`, `test:delete`, `test:rename`, `test:reset`, or `test:leaderboards` scripts. `test:relay`, `test:client` and `test:hidden` need a local test relay listening on port 8090 (or set `GAMESERVER_TEST_PORT` for an isolated relay); restart, durability, stall, persistence, deletion, rename, reset and leaderboard tests launch their own relay processes. Give restart/stall checks an isolated `GAMESERVER_STATE_DIR`; storage, durability, rename, reset and persistence checks create temporary state themselves. Player persistence checks cover save conflicts, quotas, leaderboard ordering, crash recovery and project deletion; rename checks cover redirecting old names, dropped old-name stats, conflicts, restart durability and tombstone takeover.
 
 Networking client changes: from `bot/`, `npm run build:net` regenerates `bot/assets/threadsite-net.js` and `.d.ts`; never edit those generated assets directly.
 
@@ -108,7 +108,7 @@ Installer checks in the bot suite also need Bash and `jq`. They run the real ins
 `npm --prefix preview ci && npm --prefix preview test` runs the offline suite. The browser smoke test additionally needs Docker:
 
 ```bash
-docker build -t threadsite-preview-test:local ./preview
+docker build -t threadsite-preview-test:local -f preview/Dockerfile .
 npm --prefix preview run test:browser
 ```
 

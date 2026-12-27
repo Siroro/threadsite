@@ -333,7 +333,7 @@ export declare class ThreadSiteNet {
     private reconnectDueAt;
     constructor(options?: ThreadSiteNetOptions);
     get status(): NetStatus;
-    /** Public leaderboard identity; separate from live peer IDs and never a credential. */
+    /** Public leaderboard identity; separate from live peer IDs and never a credential. Follows the relay when the project is renamed while connected. */
     get playerId(): string | null;
     private rejectStorageRequests;
     /**

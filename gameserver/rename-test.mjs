@@ -116,6 +116,16 @@ try {
   assert.equal((await board("board.submit", "old-name-game", { board: "main", score: 75, name: "Alice", order: "desc" })).score, 75);
   assert.deepEqual((await board("board.list", "new-name-game", { board: "main" })).entries.map((entry) => entry.score), [75]);
 
+  // A peer connected before the rename keeps one identity with a reload: what it
+  // saves now is what the same credential reads after joining under the new name.
+  const kept = await storage(host, "save.set", { slot: "progress", revision: 0, value: { gold: 9 } });
+  assert.equal(kept.ok, true);
+  assert.notEqual(kept.playerId, host.frame.persistence.playerId, "the connection is told its re-keyed identity");
+  const reloaded = await connect("new-name-game");
+  assert.equal(reloaded.frame.persistence.playerId, kept.playerId);
+  assert.deepEqual((await storage(reloaded, "save.get", { slot: "progress" })).result.value, { gold: 9 }, "a save made after the rename stays reachable");
+  reloaded.ws.terminate();
+
   assert.equal((await rename("old-name-game", "?to=new-name-game", auth)).status, 204, "redelivering a landed rename is idempotent");
   assert.equal((await rename("new-name-game", "?to=new-name-game", auth)).status, 204, "renaming to the current name is a no-op");
 

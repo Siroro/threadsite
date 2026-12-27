@@ -25,6 +25,17 @@ ADMIN_USER="${FORGEJO_ADMIN_USER:-forgeadmin}"
 ADMIN_EMAIL="${FORGEJO_ADMIN_EMAIL:-forgeadmin@localhost}"
 mkdir -p secrets
 
+# Compose creates a missing bind-mount source as an empty directory, so a bot
+# started before this script leaves the token "files" as directories. Replace
+# an empty one; a directory with content is unknown and still stops the script.
+replace_mount_placeholder() {
+  [[ -d "$1" ]] || return 0
+  if ! rmdir -- "$1"; then
+    echo "Cannot replace $1: remove that directory (Docker created it before this script ran) and rerun." >&2
+    return 1
+  fi
+}
+
 if [[ "${ADMIN_USER,,}" == "admin" ]]; then
   echo "FORGEJO_ADMIN_USER=admin is reserved by Forgejo and cannot be created." >&2
   echo "Use a normal username such as FORGEJO_ADMIN_USER=forgeadmin, then rerun this script." >&2
@@ -94,6 +105,7 @@ if [[ -z "$TOKEN" ]]; then
 fi
 
 umask 077
+replace_mount_placeholder secrets/forgejo-token
 printf '%s\n' "$TOKEN" > secrets/forgejo-token
 chmod 600 secrets/forgejo-token
 
@@ -105,6 +117,7 @@ ADMIN_TOKEN="$(docker compose exec -T forgejo "${FJ[@]}" admin user generate-acc
   --username "$ADMIN_USER" --token-name "$ADMIN_TOKEN_NAME" --raw --scopes all | tr -d '\r\n')"
 
 if [[ -n "$ADMIN_TOKEN" ]]; then
+  replace_mount_placeholder secrets/forgejo-admin-token
   printf '%s\n' "$ADMIN_TOKEN" > secrets/forgejo-admin-token
   chmod 600 secrets/forgejo-admin-token
   echo "Wrote secrets/forgejo-admin-token for push-account creation."

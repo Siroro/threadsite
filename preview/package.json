@@ -14,11 +14,12 @@
     "build:viewer": "node build-viewer.mjs"
   },
   "dependencies": {
-    "@playwright/mcp": "0.0.85",
+    "@playwright/mcp": "0.0.88",
+    "playwright": "1.67.0-alpha-2026-12-17",
     "esbuild": "0.28.2"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "three": "0.187.0"
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "three": "0.188.0"
   }
 }

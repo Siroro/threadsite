@@ -4,6 +4,8 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { OpenCodeV2Harness as OpenCodeHarness } from "./dist/opencode-v2.js";
 import { buildSite } from "./dist/build.js";
+import { runBrowserQa } from "./dist/browser-qa.js";
+import { ensureMultiplayerFiles } from "./dist/multiplayer.js";
 import { validateSite, publishSite } from "./dist/publish.js";
 import { ensureEnginePackages } from "./dist/engines.js";
 import { ensureSkillFiles } from "./dist/skills.js";
@@ -50,6 +52,9 @@ for (const item of cases) {
   assert.notEqual(report.hashes[0], report.hashes[1], "Preview must actually rebuild edited source");
   const deployedHash = createHash("sha256").update(await fs.readFile(path.join(site, "js", "main.js"))).digest("hex");
   assert.equal(deployedHash, report.hashes[1], "Preview and real bot build must produce identical JS");
+  const qa = await runBrowserQa("100", item.id, item.kind === "site" ? "site" : "singleplayer");
+  assert.ok(qa.screenshotPng?.length > 1000 && qa.profile, JSON.stringify({ reason: qa.skippedReason, findings: qa.findings }));
+  assert.deepEqual(qa.findings, []);
   const slug = `smoke-${item.kind}`;
   await publishSite(site, slug);
   const live = await fetch(`http://static-web/${slug}/`);
@@ -61,6 +66,20 @@ for (const item of cases) {
   assert.equal((await fetch(`http://static-web/${slug}/src/main.ts`)).status, 404);
   console.log(`PASS ${item.kind}: agent writes, current builds, local assets/data, form, navigation, scroll, keyboard, desktop/mobile images, clean console, identical deployment bundle, Apache publish`);
 }
+const netRoot = "/workspace/100/203";
+await fs.mkdir(netRoot + "/site/src", { recursive: true });
+await ensureMultiplayerFiles(netRoot, { gameId: "probe-test", protocolVersion: 4, mode: "rooms", wsUrl: "wss://relay.invalid/ws" }, "game-2d");
+await fs.writeFile(netRoot + "/site/index.html", '<p data-qa-state>Ready</p><script type="module" src="js/main.js"></script>');
+await fs.writeFile(netRoot + "/site/src/main.ts", `
+  import { ThreadSiteNet } from "../net/threadsite-net.js";
+  import { NET_CONFIG } from "../net/net-config.js";
+  const room = ThreadSiteNet.roomFromUrl();
+  const net = await ThreadSiteNet.connect({ ...NET_CONFIG, mode: "rooms", room, createRoom: !room });
+  addEventListener("keydown", () => net.publishTransform({ x: 3, y: 1 }));
+`);
+const multiplayer = await runBrowserQa("100", "203", "rooms");
+assert.match(multiplayer.profile ?? "", /A→B [1-9]\d*, B→A [1-9]\d*/, JSON.stringify(multiplayer.profile));
+console.log("PASS: bot received bidirectional invite-room traffic through the preview relay");
 const failedSession = await harness.createSession("/workspace/100/200", "Docker failure check");
 await assert.rejects(
   harness.prompt("/workspace/100/200", failedSession, "THREADSITE_COMPOSE_ERROR", "surplus/compose-vision"),

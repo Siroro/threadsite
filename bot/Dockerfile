@@ -1,4 +1,7 @@
-FROM node:26-bookworm-slim AS build
+FROM node:26-trixie-slim AS base
+RUN npm install -g npm@12.2.3
+
+FROM base AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
@@ -8,7 +11,7 @@ COPY networking ./networking
 COPY assets ./assets
 RUN npm run build && npm run stage:engines
 
-FROM node:26-bookworm-slim
+FROM base AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*

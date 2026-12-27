@@ -32,6 +32,7 @@ jobs:
           cache-dependency-path: |
             bot/package-lock.json
             gameserver/package-lock.json
+      - run: npm install -g npm@12.2.3
       - run: npm ci
         working-directory: bot
       - run: npm run build:net
@@ -63,11 +64,12 @@ jobs:
           fi
           npm run test:relay
           npm run test:client
+          npm run test:hidden
       - name: Test recovery and saved state
         env:
           GAMESERVER_STATE_DIR: ${{ runner.temp }}/threadsite-recovery
         run: |
-          node --test test/admin-api.test.mjs
+          node --test test/admin-api.test.mjs test/client-recovery.test.mjs
           npm run test:storage
           npm run test:restart
           npm run test:durable

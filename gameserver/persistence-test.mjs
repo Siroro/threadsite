@@ -163,6 +163,23 @@ try {
   const kept = await connect({ game: "other-save-game" });
   assert.equal((await kept.saves.get("progress")).value, "keep me");
 
+  // A project renamed while connected re-keys the game-scoped identity. The
+  // client follows it, so its later saves belong to the identity its own
+  // credential now has instead of one nothing can reach again.
+  const renamed = await connect({ game: "renamed-game", name: "Alice" });
+  const identityBefore = renamed.playerId;
+  await renamed.saves.set("progress", "before the rename", 0);
+  const renamedStatus = await fetch(`${origin}/admin/games/renamed-game/rename?to=renamed-game-2`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(renamedStatus.status, 204);
+  const after = await renamed.saves.set("progress", "after the rename", 0);
+  assert.notEqual(renamed.playerId, identityBefore);
+  assert.equal(renamed.saves.identityPersistent, true);
+  const sameCredential = await raw("renamed-game-2", browserStorage.get("threadsite-player-v1:renamed-game"));
+  assert.equal(sameCredential.welcome.persistence.playerId, renamed.playerId);
+  assert.deepEqual((await sameCredential.request("save.get", { slot: "progress" })).result.value, after.value);
+  assert.equal((await remove("renamed-game-2")).status, 204);
+  renamed.close();
+
   // localStorage denial degrades to page-lifetime identity and never prevents play.
   Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("blocked"); } });
   const temporary = await connect({ game: "temporary-game" });

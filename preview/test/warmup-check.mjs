@@ -1,6 +1,6 @@
 // Opt-in browser warm-up check, in the style of browser-smoke.mjs.
 //
-//   docker build -t threadsite-preview-test:local ./preview
+//   docker build -t threadsite-preview-test:local -f preview/Dockerfile .
 //   npm --prefix preview run test:warmup
 //
 // There is no GPU, so Chromium runs on SwiftShader and launching it is the most

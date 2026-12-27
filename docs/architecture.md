@@ -39,7 +39,7 @@ Projects are authored in TypeScript under `site/src/`. The model never runs a bu
 
 Game repos get engines installed the way a dependency manager would, in a harness-managed `node_modules/` at the workspace root (gitignored, never published, re-seeded on drift):
 
-- **3D**: three.js 0.187.0, `@dimforge/rapier3d-compat` 0.21.0 for physics, `three-mesh-bvh` 0.9.18 for accelerated spatial queries.
+- **3D**: three.js 0.188.0, `@dimforge/rapier3d-compat` 0.21.0 for physics, `three-mesh-bvh` 0.10.1 for accelerated spatial queries.
 - **2D**: Excalibur 1.0.1, seeded from its official browser ESM distribution and complete TypeScript declaration graph.
 
 2D games render at their displayed canvas size by default (`FillContainer` or `FillScreen`), with automatic HiDPI backing resolution. Instructions avoid stretching a fixed low-resolution framebuffer; resize changes framing/layout instead. Pixel art uses nearest-neighbor filtering, pixel snapping and integer zoom rather than blended or fractional scaling.
@@ -62,11 +62,20 @@ After each validated build, the harness runs its own browser pass through the sa
 
 Screenshots are returned as MCP images, so the selected model must accept image input. Vision support is taken from `architecture.input_modalities` or `supported_features: ["vision"]`, never inferred from a model name. Text-only models receive no browser MCP tools, including snapshots and scratch inspection; they use source checks and harness-provided diagnostics. At 90% of the builder step budget, the bot sends a mandatory finish-up steer. See [agent-turns.md](agent-turns.md).
 
+### Profiling, gameplay and multiplayer
+
+After capturing the ordinary preview, the bot opens `http://127.0.0.1:8080/<guild-id>/<thread-id>/__qa/<mode>` through Playwright. Vision agents can use the same direct navigation to rerun the check. The mode is `site`, `singleplayer`, `arena` or `rooms`. The project card's Browser QA panel and the next agent prompt include a compact summary. These observations stay separate from confirmed findings.
+
+- A fresh Chromium process samples script and layout time, the busiest sampled function location in the generated main bundle when available, and JS heap after garbage collection before, between and after two rounds. Node and event listener deltas help identify growing UI state. These short samples include browser automation overhead. Repeat under comparable conditions before diagnosing a leak or performance regression.
+- Games get a start click and two rounds of ArrowRight, D and Space. Custom games can mark visible controls with `data-qa-start` and `data-qa-action`. Mark an existing score, position or phase element with `data-qa-state` for comparison of its attribute value or text. Without a marker the runner compares visible text and screenshots. An animated menu can change without successful gameplay, so still check the actual mechanics.
+- Arena and rooms open two independent browser contexts. Playwright intercepts the configured relay URL and forwards frames to a temporary loopback instance of the real relay. The second client follows the first client's room hash for invite games. The report counts connections, reciprocal peer discovery, updates delivered in each direction and protocol errors. No room codes, tokens, packet contents, screenshots from the probe or heap dumps enter the summary. The relay and its temporary state are discarded after each run.
+- The service runs one profile at a time with a 25-second deadline. Concurrent or unavailable probes skip profiling. Normal browser checks and publication can continue. Disabling browser QA disables the automatic probe too.
+
 ### Preview service notes
 
 - No GPU required: Chromium renders through SwiftShader on the CPU. A browser is launched at boot and kept warm so the first navigation pays no cold start. `PREVIEW_CPUS` (default 4) is the main throughput knob, roughly half the host's threads; lower `PREVIEW_MEMORY` (default 3g) on a small host.
 - Multiple threads can preview concurrently: every MCP session gets its own browser context (isolated pages, storage, screenshots); only the browser process is shared. Builds queue behind `PREVIEW_BUILD_CONCURRENCY` (default 4); `PREVIEW_SNAPSHOT_CACHE` (default 16) keeps one cached build per active thread.
-- The service has read-only workspace access, temporary browser output, no credentials, no exposed host port, and a dedicated internal Docker network. Only the local preview origin is allowed: external services and the multiplayer relay are unavailable, so previewed games run in solo mode.
+- The service has read-only workspace access, temporary browser output, no credentials, no exposed host port, and a dedicated internal Docker network. Ordinary previews exercise offline solo fallback. Only the multiplayer probe uses a temporary test relay. The live relay stays unreachable.
 - Compose waits for preview health before starting OpenCode, and OpenCode health before starting the bot.
 
 ## Transport recovery

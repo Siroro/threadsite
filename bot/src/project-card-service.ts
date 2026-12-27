@@ -82,7 +82,11 @@ export class ProjectCardService {
         ...lifetimeModelLines(usage, !costsHidden()),
         usage.lastTs ? `Last recorded ${usage.lastTs}` : "",
       ].filter(Boolean).join("\n") : "Provider usage counts unavailable." },
-      { key: "qa", label: "Browser findings", text: project.browserQaFindings ? `Advisory · checked ${stamp(project.browserQaFindings.checkedAt) ?? project.browserQaFindings.checkedAt}\n\n${project.browserQaFindings.findings.map((finding) => `- ${finding}`).join("\n") || "No findings"}` : "No browser findings have been recorded." },
+      { key: "qa", label: "Browser QA", text: project.browserQaFindings ? [
+        `Advisory · checked ${stamp(project.browserQaFindings.checkedAt) ?? project.browserQaFindings.checkedAt}`,
+        project.browserQaFindings.findings.map((finding) => `- ${finding}`).join("\n") || "No findings",
+        project.browserQaFindings.profile,
+      ].filter(Boolean).join("\n\n") : "No browser findings have been recorded." },
     ];
   }
 
