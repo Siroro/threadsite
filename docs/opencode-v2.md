@@ -26,7 +26,10 @@ cannot be overridden by the builder's tool call. This agent receives only browse
 tools, including when its parent is text-only; it cannot edit files, delegate or
 ask the user questions. Generated `AGENTS.md` instructs builders to delegate
 bounded UI/gameplay inspections with the URL, viewports, controls and expected
-behavior, then review the findings. Unavailable models and QA failures remain
+behavior, then review the findings. Networking changes also require an offline
+solo check and the project's [two-client relay probe](architecture.md#profiling-gameplay-and-multiplayer).
+The builder runs these checks directly when the specialist is unavailable and
+it has browser access. Otherwise it reports the coverage gap. QA failures remain
 advisory; static validation still applies.
 
 The builder can continue independent work while QA

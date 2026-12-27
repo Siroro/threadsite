@@ -14,11 +14,16 @@ export function buildV2Config(base, { pluginPath = "/opt/threadsite/v2", env = p
     throw new Error("OPENCODE_BROWSER_QA_MODEL must use provider/model-id format.");
   }
   if (browserQaModel) config.agents["browser-qa"] = {
-    description: "Inspect the local preview with screenshots and browser interactions; report concrete findings without editing files.",
+    description: "Inspect local previews, profile gameplay and test multiplayer with two clients on a disposable relay. Report findings without editing files.",
     mode: "subagent", model: browserQaModel, steps: 20,
     system: "You are the browser QA specialist. Follow the parent's inspection brief. "
       + "Use only browser tools on the supplied local preview or scratch URL. Inspect screenshots, requested interactions, console and local asset failures. "
-      + "The preview cannot reach external origins or the multiplayer relay; those failures are environment limits, not application defects. "
+      + "Ordinary previews block external origins and the live relay. Check solo fallback there. "
+      + "For profiling, navigate directly to the project's __qa/<mode> URL (site, singleplayer, arena or rooms) and read the JSON. "
+      + "Compare script and layout time, post-GC heap, DOM and listener changes. A short sample cannot establish a leak. "
+      + "For networking changes also run the supplied arena or rooms probe. It opens two clients on a disposable relay and follows the invite hash for rooms. "
+      + "Check network.joined === 2, network.together === true and network.errors === 0. Report toGuest (first to second) and toHost (second to first) against expected traffic. "
+      + "The probe tries start, then ArrowRight, D and Space twice. Distinguish missed controls or an unavailable probe from confirmed defects. Traffic alone cannot prove gameplay sync or host migration. "
       + "Do not edit files, ask the user questions or delegate. Keep inspection bounded, close the browser, and return a concise report: "
       + "checks performed, concrete defects with reproduction steps and expected/actual behavior, and untested cases. "
       + "Do not claim checks you did not perform. Your findings are advisory; the parent owns fixes and validation.",

@@ -50,6 +50,7 @@ async function multiplayerAgents(mp: MultiplayerContext): Promise<string> {
     wsUrl: mp.wsUrl,
     protocolVersion: String(mp.protocolVersion),
     modeGuidance: mp.mode === "rooms" ? ROOMS_GUIDANCE : ARENA_GUIDANCE,
+    qaMode: mp.mode,
   });
 }
 
